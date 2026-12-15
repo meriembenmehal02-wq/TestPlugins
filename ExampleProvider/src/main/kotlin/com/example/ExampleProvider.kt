@@ -1,57 +1,86 @@
+
 package com.lagradost
 
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.*
+import org.jsoup.nodes.Element
 
 class ExampleProvider : MainAPI() {
-    override var mainUrl = "https://www.timod.online"
-    override var name = "Timod تيمود"
+    override var mainUrl = "https://astvdrama.net"
+    override var name = "Asia Drama"
     override val hasMainPage = true
     override var lang = "ar"
     override val supportedTypes = setOf(
-        TvType.Movie,
-        TvType.TvSeries
+        TvType.AsianDrama,
+        TvType.TvSeries,
+        TvType.Movie
     )
 
     override suspend fun getMainPage(
         page: Int,
         request: MainPageRequest
     ): HomePageResponse {
-        val document = app.get(mainUrl).document
-        val home = document.select("a[href*='/movie/'], a[href*='/tv/']").mapNotNull {
-            val title = it.text().trim()
-            val href = fixUrl(it.attr("href"))
-            val posterUrl = it.selectFirst("img")?.attr("src")
-            if (title.isEmpty()) return@mapNotNull null
-            newMovieSearchResponse(title, href, TvType.Movie) {
-                this.posterUrl = posterUrl
-            }
+        val document = app.get("$mainUrl/home/").document
+        val home = document.select("article, .post, .item, div:has(> a > img)").mapNotNull {
+            it.toSearchResult()
+        }.distinctBy { it.url }
+        return newHomePageResponse("أحدث الإضافات", home)
+    }
+
+    private fun Element.toSearchResult(): SearchResponse? {
+        val linkElement = this.selectFirst("a") ?: return null
+        val href = fixUrl(linkElement.attr("href"))
+        if (href == mainUrl || href == "$mainUrl/") return null
+
+        val img = this.selectFirst("img")
+        val title = img?.attr("title")?.trim()
+            ?: img?.attr("alt")?.trim()
+            ?: linkElement.attr("title").trim()
+            ?: this.text().trim()
+
+        if (title.isEmpty()) return null
+
+        val posterUrl = img?.attr("data-src")?.ifEmpty { null }
+            ?: img?.attr("src")
+
+        return newTvSeriesSearchResponse(title, href, TvType.AsianDrama) {
+            this.posterUrl = posterUrl
         }
-        return newHomePageResponse(request.name, home)
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val document = app.get("$mainUrl/search?q=$query").document
-        return document.select("a[href*='/movie/'], a[href*='/tv/']").mapNotNull {
-            val title = it.text().trim()
-            val href = fixUrl(it.attr("href"))
-            val posterUrl = it.selectFirst("img")?.attr("src")
-            if (title.isEmpty()) return@mapNotNull null
-            newMovieSearchResponse(title, href, TvType.Movie) {
-                this.posterUrl = posterUrl
-            }
+        val document = app.get("$mainUrl/?s=$query").document
+        return document.select("article, .post, .item").mapNotNull {
+            it.toSearchResult()
         }
     }
 
     override suspend fun load(url: String): LoadResponse? {
         val document = app.get(url).document
         val title = document.selectFirst("h1")?.text()?.trim() ?: return null
-        val poster = document.selectFirst("img")?.attr("src")
-        val description = document.selectFirst("p")?.text()?.trim()
+        val poster = document.selectFirst(".poster img, article img, meta[property='og:image']")
+            ?.let { it.attr("content").ifEmpty { it.attr("src") } }
+        val description = document.selectFirst(".story, .description, .entry-content p")?.text()?.trim()
 
-        return newMovieLoadResponse(title, url, TvType.Movie, url) {
-            this.posterUrl = poster
-            this.plot = description
+        val episodes = document.select("a[href*='حلقة'], .episodes a, .episodios a").mapNotNull { ep ->
+            val epUrl = fixUrl(ep.attr("href"))
+            val epName = ep.text().trim()
+            if (epName.isEmpty()) return@mapNotNull null
+            newEpisode(epUrl) {
+                this.name = epName
+            }
+        }.reversed()
+
+        return if (episodes.isNotEmpty()) {
+            newTvSeriesLoadResponse(title, url, TvType.AsianDrama, episodes) {
+                this.posterUrl = poster
+                this.plot = description
+            }
+        } else {
+            newMovieLoadResponse(title, url, TvType.Movie, url) {
+                this.posterUrl = poster
+                this.plot = description
+            }
         }
     }
 
@@ -63,9 +92,9 @@ class ExampleProvider : MainAPI() {
     ): Boolean {
         val document = app.get(data).document
         document.select("iframe").forEach { iframe ->
-            val src = iframe.attr("src")
+            val src = iframe.attr("src").ifEmpty { iframe.attr("data-src") }
             if (src.isNotEmpty()) {
-                loadExtractor(src, data, subtitleCallback, callback)
+                loadExtractor(fixUrl(src), data, subtitleCallback, callback)
             }
         }
         return true
