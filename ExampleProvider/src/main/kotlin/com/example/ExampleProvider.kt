@@ -1,7 +1,8 @@
 package com.example
 
 import com.lagradost.cloudstream3.*
-import com.lagradost.cloudstream3.utils.*
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.loadExtractor
 import org.jsoup.nodes.Element
 
 class ExampleProvider : MainAPI() {
@@ -90,8 +91,10 @@ class ExampleProvider : MainAPI() {
         callback: (ExtractorLink) -> Unit
     ): Boolean {
         val document = app.get(data).document
-        document.select("iframe").forEach { element ->
-            val src = element.attr("src").ifEmpty { element.attr("data-src") }
+        val iframes = document.select("iframe")
+        for (i in 0 until iframes.size) {
+            val frame = iframes[i]
+            val src = frame.attr("src").ifEmpty { frame.attr("data-src") }
             if (src.isNotEmpty()) {
                 loadExtractor(fixUrl(src), data, subtitleCallback, callback)
             }
