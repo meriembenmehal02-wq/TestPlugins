@@ -1,6 +1,4 @@
-
 package com.example
-
 
 import com.lagradost.cloudstream3.*
 import com.lagradost.cloudstream3.utils.*
@@ -92,8 +90,8 @@ class ExampleProvider : MainAPI() {
         callback: (ExtractorLink) -> Unit
     ): Boolean {
         val document = app.get(data).document
-        document.select("iframe").forEach { iframe ->
-            val src = iframe.attr("src").ifEmpty { iframe.attr("data-src") }
+        document.select("iframe").forEach { element ->
+            val src = element.attr("src").ifEmpty { element.attr("data-src") }
             if (src.isNotEmpty()) {
                 loadExtractor(fixUrl(src), data, subtitleCallback, callback)
             }
